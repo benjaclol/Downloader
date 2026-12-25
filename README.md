@@ -78,3 +78,5 @@ Si ya compilaste el instalador NSIS previamente, puedes reutilizar el binario re
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-portable.ps1 -SkipBuild
 ```
+
+test
