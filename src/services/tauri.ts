@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AppConfig,
+  UpdateCheckResult,
+  UpdateResult,
+} from "../types/config";
+import type {
   DownloadProgressEvent,
   DownloadRequest,
   DownloadTask,
@@ -18,6 +23,22 @@ export async function checkEngines(): Promise<EnginesHealth> {
 
 export async function getAppMode(): Promise<AppMode> {
   return invoke<AppMode>("get_app_mode");
+}
+
+export async function checkYtDlpUpdate(): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>("check_ytdlp_update");
+}
+
+export async function updateYtDlp(): Promise<UpdateResult> {
+  return invoke<UpdateResult>("update_ytdlp");
+}
+
+export async function getConfig(): Promise<AppConfig> {
+  return invoke<AppConfig>("get_config");
+}
+
+export async function saveConfig(config: AppConfig): Promise<AppConfig> {
+  return invoke<AppConfig>("save_config", { config });
 }
 
 export async function validateUrl(url: string): Promise<UrlValidationResult> {

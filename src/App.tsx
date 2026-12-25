@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Sidebar } from "./components/layout/Sidebar";
+import { useConfig } from "./hooks/useConfig";
 import { useDownloads } from "./hooks/useDownloads";
 import { DownloadPage } from "./pages/DownloadPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
@@ -13,6 +14,7 @@ export function App() {
   const [checkingEngines, setCheckingEngines] = useState(false);
   const [engineCheckError, setEngineCheckError] = useState<string | null>(null);
 
+  const { config, updateConfig } = useConfig();
   const downloads = useDownloads();
 
   const runEngineCheck = useCallback(async () => {
@@ -56,6 +58,7 @@ export function App() {
       <main className="flex-1 overflow-y-auto px-8 py-7">
         {activeSection === "download" && (
           <DownloadPage
+            config={config}
             onEnqueueDownload={downloads.enqueue}
             onGoToDownloads={() => setActiveSection("downloads")}
           />
@@ -74,6 +77,8 @@ export function App() {
         )}
         {activeSection === "settings" && (
           <SettingsPage
+            config={config}
+            onSaveConfig={updateConfig}
             enginesHealth={enginesHealth}
             checkingEngines={checkingEngines}
             engineCheckError={engineCheckError}

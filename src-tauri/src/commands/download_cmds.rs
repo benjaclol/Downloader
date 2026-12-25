@@ -1,22 +1,57 @@
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 
 use crate::downloader::queue::QueueEventEmitter;
 use crate::downloader::runner::default_downloads_dir;
-use crate::models::download::{DownloadProgressEvent, DownloadRequest, DownloadTask};
+use crate::models::config::AppConfig;
+use crate::models::download::{
+    DownloadProgressEvent, DownloadRequest, DownloadStatus, DownloadTask,
+};
 use crate::models::error::AppError;
 use crate::state::AppState;
 
 struct TauriQueueEmitter {
     app: AppHandle,
+    config: Arc<Mutex<AppConfig>>,
 }
 
 impl QueueEventEmitter for TauriQueueEmitter {
     fn emit_updated(&self, task: &DownloadTask) {
         let _ = self.app.emit("download://updated", task);
+
+        let notifications_enabled = self
+            .config
+            .lock()
+            .map(|c| c.notifications_enabled)
+            .unwrap_or(false);
+
+        if notifications_enabled {
+            match task.status {
+                DownloadStatus::Completed => {
+                    let _ = self
+                        .app
+                        .notification()
+                        .builder()
+                        .title("Descarga completada")
+                        .body(&task.title)
+                        .show();
+                }
+                DownloadStatus::Error => {
+                    let _ = self
+                        .app
+                        .notification()
+                        .builder()
+                        .title("Error en la descarga")
+                        .body(&task.title)
+                        .show();
+                }
+                _ => {}
+            }
+        }
     }
 
     fn emit_progress(&self, event: &DownloadProgressEvent) {
@@ -28,8 +63,11 @@ impl QueueEventEmitter for TauriQueueEmitter {
     }
 }
 
-fn make_emitter(app: AppHandle) -> Arc<dyn QueueEventEmitter> {
-    Arc::new(TauriQueueEmitter { app })
+pub fn make_emitter(
+    app: AppHandle,
+    config: Arc<Mutex<AppConfig>>,
+) -> Arc<dyn QueueEventEmitter> {
+    Arc::new(TauriQueueEmitter { app, config })
 }
 
 #[tauri::command]
@@ -77,9 +115,14 @@ pub fn open_download_folder(path: String) -> Result<(), AppError> {
 pub fn enqueue_download(
     app: AppHandle,
     state: State<'_, AppState>,
-    request: DownloadRequest,
+    mut request: DownloadRequest,
 ) -> Result<DownloadTask, AppError> {
-    state.queue.enqueue(request, make_emitter(app))
+    if request.rate_limit.is_none() {
+        request.rate_limit = state.config.lock().unwrap().speed_limit.clone();
+    }
+    state
+        .queue
+        .enqueue(request, make_emitter(app, state.config.clone()))
 }
 
 #[tauri::command]
@@ -93,7 +136,9 @@ pub fn pause_download(
     state: State<'_, AppState>,
     task_id: String,
 ) -> Result<(), AppError> {
-    state.queue.pause(&task_id, make_emitter(app))
+    state
+        .queue
+        .pause(&task_id, make_emitter(app, state.config.clone()))
 }
 
 #[tauri::command]
@@ -102,7 +147,9 @@ pub fn resume_download(
     state: State<'_, AppState>,
     task_id: String,
 ) -> Result<(), AppError> {
-    state.queue.resume(&task_id, make_emitter(app))
+    state
+        .queue
+        .resume(&task_id, make_emitter(app, state.config.clone()))
 }
 
 #[tauri::command]
@@ -111,7 +158,9 @@ pub fn cancel_download(
     state: State<'_, AppState>,
     task_id: String,
 ) -> Result<(), AppError> {
-    state.queue.cancel(&task_id, make_emitter(app))
+    state
+        .queue
+        .cancel(&task_id, make_emitter(app, state.config.clone()))
 }
 
 #[tauri::command]
@@ -120,7 +169,9 @@ pub fn retry_download(
     state: State<'_, AppState>,
     task_id: String,
 ) -> Result<(), AppError> {
-    state.queue.retry(&task_id, make_emitter(app))
+    state
+        .queue
+        .retry(&task_id, make_emitter(app, state.config.clone()))
 }
 
 #[tauri::command]
@@ -129,7 +180,9 @@ pub fn remove_download(
     state: State<'_, AppState>,
     task_id: String,
 ) -> Result<(), AppError> {
-    state.queue.remove(&task_id, make_emitter(app))
+    state
+        .queue
+        .remove(&task_id, make_emitter(app, state.config.clone()))
 }
 
 #[tauri::command]
@@ -139,7 +192,9 @@ pub fn set_queue_concurrency(
     simultaneous: bool,
     max_concurrent: usize,
 ) {
-    state
-        .queue
-        .set_concurrency(simultaneous, max_concurrent, make_emitter(app));
+    state.queue.set_concurrency(
+        simultaneous,
+        max_concurrent,
+        make_emitter(app, state.config.clone()),
+    );
 }

@@ -1,26 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, Download } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardCheck, Download, X } from "lucide-react";
 import { ExtraOptions } from "../components/download/ExtraOptions";
 import { FormatSelector } from "../components/download/FormatSelector";
 import { MediaPreviewCard } from "../components/download/MediaPreviewCard";
 import { UrlInputBar } from "../components/download/UrlInputBar";
 import {
   analyzeUrl,
-  getDefaultDownloadDir,
   isLikelyHttpUrl,
   isTauriRuntime,
   pickDownloadFolder,
   validateUrl,
 } from "../services/tauri";
+import type { AppConfig } from "../types/config";
 import type { DownloadRequest, DownloadTask } from "../types/download";
 import type { MediaInfo, SelectedFormat } from "../types/media";
 
 interface DownloadPageProps {
+  config: AppConfig;
   onEnqueueDownload: (request: DownloadRequest) => Promise<DownloadTask>;
   onGoToDownloads: () => void;
 }
 
 export function DownloadPage({
+  config,
   onEnqueueDownload,
   onGoToDownloads,
 }: DownloadPageProps) {
@@ -32,7 +34,7 @@ export function DownloadPage({
     kind: "video",
     quality: "best",
   });
-  const [outputDir, setOutputDir] = useState("");
+  const [outputDir, setOutputDir] = useState(config.defaultDownloadDir);
   const [customFilename, setCustomFilename] = useState("");
   const [downloadSubtitles, setDownloadSubtitles] = useState(false);
   const [selectedSubtitleLang, setSelectedSubtitleLang] = useState("");
@@ -40,13 +42,41 @@ export function DownloadPage({
   const [enqueuing, setEnqueuing] = useState(false);
   const [enqueuedTitle, setEnqueuedTitle] = useState<string | null>(null);
   const [enqueueError, setEnqueueError] = useState<string | null>(null);
+  const [clipboardSuggestion, setClipboardSuggestion] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
-    if (!isTauriRuntime()) return;
-    void getDefaultDownloadDir()
-      .then((dir) => setOutputDir(dir))
-      .catch(() => {});
-  }, []);
+    if (config.defaultDownloadDir) {
+      setOutputDir(config.defaultDownloadDir);
+    }
+  }, [config.defaultDownloadDir]);
+
+  // Detección opcional del portapapeles solo si el usuario dio consentimiento explícito
+  useEffect(() => {
+    if (!config.clipboardDetectionEnabled) {
+      setClipboardSuggestion(null);
+      return;
+    }
+
+    const inspectClipboard = async () => {
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text && isLikelyHttpUrl(text) && text !== url.trim()) {
+          setClipboardSuggestion(text);
+        }
+      } catch {
+        // Ignorar si el foco o permisos no permiten leer el portapapeles
+      }
+    };
+
+    const handleFocus = () => {
+      void inspectClipboard();
+    };
+
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [config.clipboardDetectionEnabled, url]);
 
   const handleAnalyze = async (overrideUrl?: string) => {
     const candidate = (overrideUrl ?? url).trim();
@@ -77,6 +107,7 @@ export function DownloadPage({
     setError(null);
     setEnqueueError(null);
     setEnqueuedTitle(null);
+    setClipboardSuggestion(null);
 
     try {
       const validation = await validateUrl(candidate);
@@ -92,9 +123,21 @@ export function DownloadPage({
       setSelectedSubtitleLang(info.subtitles[0]?.code ?? "");
 
       if (info.hasVideo) {
-        setSelectedFormat({ kind: "video", quality: "best" });
+        const preferredHeight = Number(config.defaultVideoQuality);
+        const hasPreferred =
+          Number.isFinite(preferredHeight) &&
+          info.videoQualities.some((q) => q.height === preferredHeight);
+        setSelectedFormat({
+          kind: "video",
+          quality: hasPreferred ? preferredHeight : "best",
+        });
       } else if (info.hasAudio) {
-        setSelectedFormat({ kind: "audio", format: "mp3" });
+        const audioFmt = (["mp3", "m4a", "wav", "opus"].includes(
+          config.defaultAudioFormat
+        )
+          ? config.defaultAudioFormat
+          : "mp3") as "mp3" | "m4a" | "wav" | "opus";
+        setSelectedFormat({ kind: "audio", format: audioFmt });
       }
     } catch (err) {
       setError(
@@ -153,7 +196,7 @@ export function DownloadPage({
         downloadSubtitles,
         subtitleLang: downloadSubtitles ? selectedSubtitleLang || null : null,
         isPlaylist: media.isPlaylist,
-        rateLimit: null,
+        rateLimit: config.speedLimit,
       });
       setEnqueuedTitle(task.title);
     } catch (err) {
@@ -205,6 +248,41 @@ export function DownloadPage({
           Pega o arrastra un enlace compatible con yt-dlp para analizarlo y enviarlo a la cola de descargas.
         </p>
       </header>
+
+      {clipboardSuggestion && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2.5 text-xs text-indigo-200">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ClipboardCheck className="h-4 w-4 shrink-0 text-indigo-400" />
+            <span className="truncate">
+              Enlace detectado en el portapapeles:{" "}
+              <strong className="font-mono text-indigo-100">
+                {clipboardSuggestion}
+              </strong>
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const chosen = clipboardSuggestion;
+                setClipboardSuggestion(null);
+                void handleAnalyze(chosen);
+              }}
+              className="rounded-md bg-indigo-600 px-3 py-1 font-medium text-white transition-colors hover:bg-indigo-500"
+            >
+              Usar y analizar
+            </button>
+            <button
+              type="button"
+              onClick={() => setClipboardSuggestion(null)}
+              aria-label="Descartar sugerencia"
+              className="rounded-md p-1 text-indigo-300 hover:bg-indigo-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <UrlInputBar
         url={url}
@@ -276,7 +354,8 @@ export function DownloadPage({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
               <span className="inline-flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                Agregada a la cola: <strong className="truncate">{enqueuedTitle}</strong>
+                Agregada a la cola:{" "}
+                <strong className="truncate">{enqueuedTitle}</strong>
               </span>
               <button
                 type="button"

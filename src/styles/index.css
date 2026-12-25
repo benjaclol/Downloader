@@ -5,6 +5,15 @@
     color-scheme: dark;
   }
 
+  html.light {
+    color-scheme: light;
+    filter: invert(0.92) hue-rotate(180deg);
+  }
+
+  html.light img {
+    filter: invert(1) hue-rotate(180deg);
+  }
+
   body {
     margin: 0;
     font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;

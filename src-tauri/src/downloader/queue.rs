@@ -114,6 +114,12 @@ impl DownloadQueue {
         guard.tasks.iter().map(|m| m.task.clone()).collect()
     }
 
+    pub fn configure_initial_concurrency(&self, simultaneous: bool, max_concurrent: usize) {
+        let mut guard = self.inner.lock().unwrap();
+        guard.simultaneous = simultaneous;
+        guard.max_concurrent = max_concurrent.clamp(1, MAX_ALLOWED_CONCURRENT);
+    }
+
     pub fn set_concurrency(
         &self,
         simultaneous: bool,
