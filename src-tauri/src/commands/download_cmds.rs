@@ -1,15 +1,36 @@
 use std::path::Path;
+use std::sync::Arc;
 
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
-use tokio::sync::watch;
-use uuid::Uuid;
 
-use crate::downloader::runner::{default_downloads_dir, execute_download};
-use crate::models::download::{
-    DownloadProgress, DownloadProgressEvent, DownloadRequest, DownloadStatus, DownloadTask,
-};
+use crate::downloader::queue::QueueEventEmitter;
+use crate::downloader::runner::default_downloads_dir;
+use crate::models::download::{DownloadProgressEvent, DownloadRequest, DownloadTask};
 use crate::models::error::AppError;
+use crate::state::AppState;
+
+struct TauriQueueEmitter {
+    app: AppHandle,
+}
+
+impl QueueEventEmitter for TauriQueueEmitter {
+    fn emit_updated(&self, task: &DownloadTask) {
+        let _ = self.app.emit("download://updated", task);
+    }
+
+    fn emit_progress(&self, event: &DownloadProgressEvent) {
+        let _ = self.app.emit("download://progress", event);
+    }
+
+    fn emit_removed(&self, task_id: &str) {
+        let _ = self.app.emit("download://removed", task_id);
+    }
+}
+
+fn make_emitter(app: AppHandle) -> Arc<dyn QueueEventEmitter> {
+    Arc::new(TauriQueueEmitter { app })
+}
 
 #[tauri::command]
 pub fn get_default_download_dir() -> String {
@@ -20,7 +41,9 @@ pub fn get_default_download_dir() -> String {
 pub async fn pick_download_folder(app: AppHandle) -> Result<Option<String>, AppError> {
     let picked = tokio::task::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
         .await
-        .map_err(|e| AppError::EngineExecution(format!("No se pudo abrir el selector de carpetas: {e}")))?;
+        .map_err(|e| {
+            AppError::EngineExecution(format!("No se pudo abrir el selector de carpetas: {e}"))
+        })?;
 
     Ok(picked.map(|fp| fp.to_string()))
 }
@@ -51,63 +74,72 @@ pub fn open_download_folder(path: String) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub async fn start_single_download(
+pub fn enqueue_download(
     app: AppHandle,
+    state: State<'_, AppState>,
     request: DownloadRequest,
 ) -> Result<DownloadTask, AppError> {
-    let task_id = Uuid::new_v4().to_string();
-    let mut task = DownloadTask {
-        id: task_id.clone(),
-        url: request.url.clone(),
-        title: request.title.clone(),
-        thumbnail: request.thumbnail.clone(),
-        format_label: request.format.format_label(),
-        resolution_label: request.format.resolution_label(),
-        output_dir: request.output_dir.clone(),
-        output_path: None,
-        status: DownloadStatus::Downloading,
-        progress: DownloadProgress {
-            phase: "downloading".to_string(),
-            ..Default::default()
-        },
-        error: None,
-    };
+    state.queue.enqueue(request, make_emitter(app))
+}
 
-    let _ = app.emit("download://updated", &task);
+#[tauri::command]
+pub fn get_downloads(state: State<'_, AppState>) -> Vec<DownloadTask> {
+    state.queue.list_tasks()
+}
 
-    let (_cancel_tx, cancel_rx) = watch::channel(false);
-    let app_for_progress = app.clone();
-    let task_id_for_progress = task_id.clone();
+#[tauri::command]
+pub fn pause_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<(), AppError> {
+    state.queue.pause(&task_id, make_emitter(app))
+}
 
-    let result = execute_download(&request, cancel_rx, move |progress| {
-        let _ = app_for_progress.emit(
-            "download://progress",
-            DownloadProgressEvent {
-                task_id: task_id_for_progress.clone(),
-                progress,
-            },
-        );
-    })
-    .await;
+#[tauri::command]
+pub fn resume_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<(), AppError> {
+    state.queue.resume(&task_id, make_emitter(app))
+}
 
-    match result {
-        Ok(exec_res) => {
-            task.status = DownloadStatus::Completed;
-            task.output_path = exec_res.final_path;
-            task.progress.percent = Some(100.0);
-            task.progress.phase = "completed".to_string();
-            let _ = app.emit("download://updated", &task);
-            Ok(task)
-        }
-        Err(err) => {
-            task.status = if matches!(err, AppError::Cancelled) {
-                DownloadStatus::Cancelled
-            } else {
-                DownloadStatus::Error
-            };
-            task.error = Some(err.to_string());
-            let _ = app.emit("download://updated", &task);
-            Err(err)
-        }
-    }
+#[tauri::command]
+pub fn cancel_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<(), AppError> {
+    state.queue.cancel(&task_id, make_emitter(app))
+}
+
+#[tauri::command]
+pub fn retry_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<(), AppError> {
+    state.queue.retry(&task_id, make_emitter(app))
+}
+
+#[tauri::command]
+pub fn remove_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<(), AppError> {
+    state.queue.remove(&task_id, make_emitter(app))
+}
+
+#[tauri::command]
+pub fn set_queue_concurrency(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    simultaneous: bool,
+    max_concurrent: usize,
+) {
+    state
+        .queue
+        .set_concurrency(simultaneous, max_concurrent, make_emitter(app));
 }

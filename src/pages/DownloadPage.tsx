@@ -1,28 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, FolderOpen, Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Download } from "lucide-react";
 import { ExtraOptions } from "../components/download/ExtraOptions";
 import { FormatSelector } from "../components/download/FormatSelector";
 import { MediaPreviewCard } from "../components/download/MediaPreviewCard";
 import { UrlInputBar } from "../components/download/UrlInputBar";
 import {
   analyzeUrl,
-  formatBytes,
-  formatDuration,
-  formatSpeed,
   getDefaultDownloadDir,
   isLikelyHttpUrl,
   isTauriRuntime,
-  listenDownloadProgress,
-  listenDownloadUpdated,
-  openDownloadFolder,
   pickDownloadFolder,
-  startSingleDownload,
   validateUrl,
 } from "../services/tauri";
-import type { DownloadProgress, DownloadTask } from "../types/download";
+import type { DownloadRequest, DownloadTask } from "../types/download";
 import type { MediaInfo, SelectedFormat } from "../types/media";
 
-export function DownloadPage() {
+interface DownloadPageProps {
+  onEnqueueDownload: (request: DownloadRequest) => Promise<DownloadTask>;
+  onGoToDownloads: () => void;
+}
+
+export function DownloadPage({
+  onEnqueueDownload,
+  onGoToDownloads,
+}: DownloadPageProps) {
   const [url, setUrl] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,36 +37,15 @@ export function DownloadPage() {
   const [downloadSubtitles, setDownloadSubtitles] = useState(false);
   const [selectedSubtitleLang, setSelectedSubtitleLang] = useState("");
 
-  const [downloading, setDownloading] = useState(false);
-  const [activeTask, setActiveTask] = useState<DownloadTask | null>(null);
-  const [liveProgress, setLiveProgress] = useState<DownloadProgress | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [enqueuing, setEnqueuing] = useState(false);
+  const [enqueuedTitle, setEnqueuedTitle] = useState<string | null>(null);
+  const [enqueueError, setEnqueueError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     void getDefaultDownloadDir()
       .then((dir) => setOutputDir(dir))
       .catch(() => {});
-
-    let unlistenProgress: (() => void) | undefined;
-    let unlistenUpdated: (() => void) | undefined;
-
-    void listenDownloadProgress((evt) => {
-      setLiveProgress(evt.progress);
-    }).then((fn) => {
-      unlistenProgress = fn;
-    });
-
-    void listenDownloadUpdated((task) => {
-      setActiveTask(task);
-    }).then((fn) => {
-      unlistenUpdated = fn;
-    });
-
-    return () => {
-      unlistenProgress?.();
-      unlistenUpdated?.();
-    };
   }, []);
 
   const handleAnalyze = async (overrideUrl?: string) => {
@@ -95,7 +75,8 @@ export function DownloadPage() {
 
     setAnalyzing(true);
     setError(null);
-    setDownloadError(null);
+    setEnqueueError(null);
+    setEnqueuedTitle(null);
 
     try {
       const validation = await validateUrl(candidate);
@@ -109,8 +90,6 @@ export function DownloadPage() {
       setCustomFilename("");
       setDownloadSubtitles(false);
       setSelectedSubtitleLang(info.subtitles[0]?.code ?? "");
-      setActiveTask(null);
-      setLiveProgress(null);
 
       if (info.hasVideo) {
         setSelectedFormat({ kind: "video", quality: "best" });
@@ -137,9 +116,8 @@ export function DownloadPage() {
     setCustomFilename("");
     setDownloadSubtitles(false);
     setSelectedSubtitleLang("");
-    setActiveTask(null);
-    setLiveProgress(null);
-    setDownloadError(null);
+    setEnqueueError(null);
+    setEnqueuedTitle(null);
   };
 
   const handlePickFolder = async () => {
@@ -150,7 +128,7 @@ export function DownloadPage() {
         setOutputDir(picked);
       }
     } catch (err) {
-      setDownloadError(
+      setEnqueueError(
         typeof err === "string"
           ? err
           : "No se pudo abrir el selector de carpetas."
@@ -158,21 +136,14 @@ export function DownloadPage() {
     }
   };
 
-  const handleStartDownload = async () => {
-    if (!media || !outputDir.trim() || downloading) return;
-    setDownloading(true);
-    setDownloadError(null);
-    setLiveProgress({
-      percent: null,
-      speedBytesPerSec: null,
-      downloadedBytes: null,
-      totalBytes: null,
-      etaSeconds: null,
-      phase: "downloading",
-    });
+  const handleAddToQueue = async () => {
+    if (!media || !outputDir.trim() || enqueuing) return;
+    setEnqueuing(true);
+    setEnqueueError(null);
+    setEnqueuedTitle(null);
 
     try {
-      const completed = await startSingleDownload({
+      const task = await onEnqueueDownload({
         url: media.url,
         title: media.title,
         thumbnail: media.thumbnail,
@@ -184,17 +155,17 @@ export function DownloadPage() {
         isPlaylist: media.isPlaylist,
         rateLimit: null,
       });
-      setActiveTask(completed);
+      setEnqueuedTitle(task.title);
     } catch (err) {
-      setDownloadError(
+      setEnqueueError(
         typeof err === "string"
           ? err
           : err instanceof Error
             ? err.message
-            : "La descarga falló."
+            : "No se pudo agregar la descarga a la cola."
       );
     } finally {
-      setDownloading(false);
+      setEnqueuing(false);
     }
   };
 
@@ -231,7 +202,7 @@ export function DownloadPage() {
           Descargar
         </h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Pega o arrastra un enlace compatible con yt-dlp para inspeccionar sus metadatos y descargarlo.
+          Pega o arrastra un enlace compatible con yt-dlp para analizarlo y enviarlo a la cola de descargas.
         </p>
       </header>
 
@@ -253,7 +224,7 @@ export function DownloadPage() {
             media={media}
             selectedEstimatedSize={selectedEstimatedSize}
             onInspectPlaylistEntry={(entryUrl) => void handleAnalyze(entryUrl)}
-            analyzing={analyzing || downloading}
+            analyzing={analyzing}
           />
 
           <FormatSelector
@@ -272,7 +243,7 @@ export function DownloadPage() {
             onToggleSubtitles={setDownloadSubtitles}
             selectedSubtitleLang={selectedSubtitleLang}
             onChangeSubtitleLang={setSelectedSubtitleLang}
-            disabled={downloading}
+            disabled={enqueuing}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-4 py-3.5">
@@ -286,107 +257,35 @@ export function DownloadPage() {
 
             <button
               type="button"
-              disabled={downloading || !outputDir.trim()}
-              onClick={() => void handleStartDownload()}
+              disabled={enqueuing || !outputDir.trim()}
+              onClick={() => void handleAddToQueue()}
               className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {downloading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>
-                    {liveProgress?.phase === "processing"
-                      ? "Procesando con FFmpeg..."
-                      : "Descargando..."}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4" />
-                  <span>Descargar ahora</span>
-                </>
-              )}
+              <Download className="h-4 w-4" />
+              <span>{enqueuing ? "Agregando..." : "Iniciar descarga"}</span>
             </button>
           </div>
 
-          {downloadError && (
+          {enqueueError && (
             <p className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
-              {downloadError}
+              {enqueueError}
             </p>
           )}
 
-          {(downloading || activeTask?.status === "completed") && (
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-                  {activeTask?.status === "completed" ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                      Descarga completada
-                    </>
-                  ) : liveProgress?.phase === "processing" ? (
-                    "Procesando audio y video con FFmpeg..."
-                  ) : (
-                    "Descargando contenido..."
-                  )}
-                </span>
-                <span className="font-mono text-zinc-300">
-                  {activeTask?.status === "completed"
-                    ? "100%"
-                    : liveProgress?.percent !== null &&
-                        liveProgress?.percent !== undefined
-                      ? `${liveProgress.percent.toFixed(1)}%`
-                      : "No disponible"}
-                </span>
-              </div>
-
-              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className={`h-full transition-all duration-200 ${
-                    activeTask?.status === "completed"
-                      ? "bg-emerald-500"
-                      : "bg-indigo-500"
-                  }`}
-                  style={{
-                    width: `${
-                      activeTask?.status === "completed"
-                        ? 100
-                        : liveProgress?.percent ?? 0
-                    }%`,
-                  }}
-                />
-              </div>
-
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  <span>
-                    Velocidad: {formatSpeed(liveProgress?.speedBytesPerSec ?? null)}
-                  </span>
-                  <span>
-                    Descargado: {formatBytes(liveProgress?.downloadedBytes ?? null)}
-                    {liveProgress?.totalBytes
-                      ? ` / ${formatBytes(liveProgress.totalBytes)}`
-                      : ""}
-                  </span>
-                  <span>
-                    Restante: {formatDuration(liveProgress?.etaSeconds ?? null)}
-                  </span>
-                </div>
-
-                {activeTask?.status === "completed" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openDownloadFolder(
-                        activeTask.outputPath ?? activeTask.outputDir
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-md bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    Abrir carpeta
-                  </button>
-                )}
-              </div>
+          {enqueuedTitle && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                Agregada a la cola: <strong className="truncate">{enqueuedTitle}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={onGoToDownloads}
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-3 py-1.5 font-medium text-emerald-100 transition-colors hover:bg-emerald-500/30"
+              >
+                Ver en Descargas
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </>

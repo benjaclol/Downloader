@@ -6,6 +6,7 @@ interface SidebarProps {
   onSelectSection: (section: AppSection) => void;
   enginesHealth: EnginesHealth | null;
   checkingEngines: boolean;
+  activeDownloadsCount: number;
 }
 
 const NAV_ITEMS: { id: AppSection; label: string; icon: typeof Download }[] = [
@@ -19,6 +20,7 @@ export function Sidebar({
   onSelectSection,
   enginesHealth,
   checkingEngines,
+  activeDownloadsCount,
 }: SidebarProps) {
   const allReady =
     enginesHealth !== null &&
@@ -52,14 +54,22 @@ export function Sidebar({
               key={item.id}
               type="button"
               onClick={() => onSelectSection(item.id)}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                 active
                   ? "bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/30"
                   : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="flex items-center gap-3">
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </span>
+
+              {item.id === "downloads" && activeDownloadsCount > 0 && (
+                <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-300">
+                  {activeDownloadsCount}
+                </span>
+              )}
             </button>
           );
         })}

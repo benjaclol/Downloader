@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Sidebar } from "./components/layout/Sidebar";
+import { useDownloads } from "./hooks/useDownloads";
 import { DownloadPage } from "./pages/DownloadPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -11,6 +12,8 @@ export function App() {
   const [enginesHealth, setEnginesHealth] = useState<EnginesHealth | null>(null);
   const [checkingEngines, setCheckingEngines] = useState(false);
   const [engineCheckError, setEngineCheckError] = useState<string | null>(null);
+
+  const downloads = useDownloads();
 
   const runEngineCheck = useCallback(async () => {
     if (!isTauriRuntime()) {
@@ -47,11 +50,28 @@ export function App() {
         onSelectSection={setActiveSection}
         enginesHealth={enginesHealth}
         checkingEngines={checkingEngines}
+        activeDownloadsCount={downloads.activeCount}
       />
 
       <main className="flex-1 overflow-y-auto px-8 py-7">
-        {activeSection === "download" && <DownloadPage />}
-        {activeSection === "downloads" && <DownloadsPage />}
+        {activeSection === "download" && (
+          <DownloadPage
+            onEnqueueDownload={downloads.enqueue}
+            onGoToDownloads={() => setActiveSection("downloads")}
+          />
+        )}
+        {activeSection === "downloads" && (
+          <DownloadsPage
+            tasks={downloads.tasks}
+            actionError={downloads.actionError}
+            onPause={(id) => void downloads.pause(id)}
+            onResume={(id) => void downloads.resume(id)}
+            onCancel={(id) => void downloads.cancel(id)}
+            onRetry={(id) => void downloads.retry(id)}
+            onRemove={(id) => void downloads.remove(id)}
+            onOpenFolder={(path) => void downloads.openFolder(path)}
+          />
+        )}
         {activeSection === "settings" && (
           <SettingsPage
             enginesHealth={enginesHealth}

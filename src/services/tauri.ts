@@ -40,10 +40,41 @@ export async function openDownloadFolder(path: string): Promise<void> {
   return invoke<void>("open_download_folder", { path });
 }
 
-export async function startSingleDownload(
+export async function enqueueDownload(
   request: DownloadRequest
 ): Promise<DownloadTask> {
-  return invoke<DownloadTask>("start_single_download", { request });
+  return invoke<DownloadTask>("enqueue_download", { request });
+}
+
+export async function getDownloads(): Promise<DownloadTask[]> {
+  return invoke<DownloadTask[]>("get_downloads");
+}
+
+export async function pauseDownload(taskId: string): Promise<void> {
+  return invoke<void>("pause_download", { taskId });
+}
+
+export async function resumeDownload(taskId: string): Promise<void> {
+  return invoke<void>("resume_download", { taskId });
+}
+
+export async function cancelDownload(taskId: string): Promise<void> {
+  return invoke<void>("cancel_download", { taskId });
+}
+
+export async function retryDownload(taskId: string): Promise<void> {
+  return invoke<void>("retry_download", { taskId });
+}
+
+export async function removeDownload(taskId: string): Promise<void> {
+  return invoke<void>("remove_download", { taskId });
+}
+
+export async function setQueueConcurrency(
+  simultaneous: boolean,
+  maxConcurrent: number
+): Promise<void> {
+  return invoke<void>("set_queue_concurrency", { simultaneous, maxConcurrent });
 }
 
 export async function listenDownloadProgress(
@@ -58,6 +89,14 @@ export async function listenDownloadUpdated(
   handler: (task: DownloadTask) => void
 ): Promise<UnlistenFn> {
   return listen<DownloadTask>("download://updated", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenDownloadRemoved(
+  handler: (taskId: string) => void
+): Promise<UnlistenFn> {
+  return listen<string>("download://removed", (event) => {
     handler(event.payload);
   });
 }
@@ -105,7 +144,11 @@ export function formatBytes(bytes: number | null): string {
 }
 
 export function formatSpeed(bytesPerSec: number | null): string {
-  if (bytesPerSec === null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
+  if (
+    bytesPerSec === null ||
+    !Number.isFinite(bytesPerSec) ||
+    bytesPerSec <= 0
+  ) {
     return "No disponible";
   }
   return `${formatBytes(bytesPerSec)}/s`;
