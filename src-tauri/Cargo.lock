@@ -615,6 +615,7 @@ dependencies = [
  "tauri-build",
  "thiserror 2.0.24",
  "tokio",
+ "url",
  "windows-sys 0.59.0",
 ]
 
