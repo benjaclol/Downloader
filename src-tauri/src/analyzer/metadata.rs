@@ -59,8 +59,7 @@ pub fn classify_yt_dlp_error(stderr: &str) -> AppError {
     let clean_msg = stderr
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last()
+        .rfind(|l| !l.is_empty())
         .unwrap_or("Error desconocido al analizar el enlace.")
         .trim_start_matches("ERROR:")
         .trim()
@@ -409,7 +408,7 @@ pub fn parse_metadata_json(raw_json: &str, requested_url: &str) -> Result<MediaI
         .into_values()
         .map(|(_, opt)| opt)
         .collect();
-    video_qualities.sort_by(|a, b| b.height.cmp(&a.height));
+    video_qualities.sort_by_key(|a| std::cmp::Reverse(a.height));
 
     let audio_formats = if has_audio {
         build_audio_options(best_audio_bytes)
@@ -571,5 +570,25 @@ mod tests {
             classify_yt_dlp_error("ERROR: Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>"),
             AppError::NetworkError(_)
         ));
+    }
+
+    #[test]
+    fn parses_audio_only_media_without_inventing_video_qualities() {
+        let sample = r#"{
+            "webpage_url": "https://soundcloud.com/artist/track",
+            "title": "Pista de Audio",
+            "extractor_key": "Soundcloud",
+            "uploader": "Artista",
+            "duration": 210,
+            "formats": [
+                {"format_id": "opus", "vcodec": "none", "acodec": "opus", "abr": 160.0}
+            ]
+        }"#;
+
+        let info = parse_metadata_json(sample, "https://soundcloud.com/artist/track").unwrap();
+        assert!(!info.has_video);
+        assert!(info.has_audio);
+        assert!(info.video_qualities.is_empty());
+        assert_eq!(info.audio_formats.len(), 4);
     }
 }

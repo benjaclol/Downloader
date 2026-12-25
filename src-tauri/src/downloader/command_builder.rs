@@ -30,7 +30,7 @@ fn validate_subtitle_lang(lang: &str) -> Result<String, AppError> {
     Ok(trimmed.to_string())
 }
 
-fn validate_rate_limit(rate: &str) -> Result<String, AppError> {
+pub fn validate_rate_limit(rate: &str) -> Result<String, AppError> {
     let trimmed = rate.trim();
     if trimmed.is_empty() || trimmed.len() > 16 {
         return Err(AppError::InvalidInput(
@@ -253,5 +253,27 @@ mod tests {
         req.download_subtitles = false;
         req.rate_limit = Some("2M;rm -rf".to_string());
         assert!(build_yt_dlp_args(&req, Path::new("ffmpeg.exe")).is_err());
+
+        req.rate_limit = None;
+        req.format = DownloadFormat::Video {
+            quality: VideoQualityTarget::Height(999),
+        };
+        assert!(build_yt_dlp_args(&req, Path::new("ffmpeg.exe")).is_err());
+    }
+
+    #[test]
+    fn builds_m4a_wav_opus_and_playlist_arguments() {
+        let ffmpeg = PathBuf::from(r"C:\app\binaries\ffmpeg.exe");
+        for (target, expected) in [
+            (AudioTarget::M4a, "m4a"),
+            (AudioTarget::Wav, "wav"),
+            (AudioTarget::Opus, "opus"),
+        ] {
+            let mut req = sample_request(DownloadFormat::Audio { format: target });
+            req.is_playlist = true;
+            let args = build_yt_dlp_args(&req, &ffmpeg).unwrap();
+            assert!(args.contains(&expected.to_string()));
+            assert!(args.contains(&"--yes-playlist".to_string()));
+        }
     }
 }

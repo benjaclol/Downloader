@@ -693,4 +693,42 @@ mod tests {
         queue.remove("task-1", emitter).unwrap();
         assert!(queue.list_tasks().is_empty());
     }
+
+    #[tokio::test]
+    async fn cancel_all_on_exit_signals_every_active_task() {
+        let queue = DownloadQueue::new();
+        let (tx1, rx1) = watch::channel(false);
+        let (tx2, rx2) = watch::channel(false);
+
+        {
+            let mut guard = queue.inner.lock().unwrap();
+            for (id, tx) in [("t1", tx1), ("t2", tx2)] {
+                let req = dummy_request("https://www.youtube.com/watch?v=jNQXAC9IVRw", r"C:\Temp");
+                guard.tasks.push(ManagedTask {
+                    task: DownloadTask {
+                        id: id.to_string(),
+                        url: req.url.clone(),
+                        title: req.title.clone(),
+                        thumbnail: None,
+                        format_label: "MP4".to_string(),
+                        resolution_label: "Mejor calidad".to_string(),
+                        output_dir: req.output_dir.clone(),
+                        output_path: None,
+                        status: DownloadStatus::Downloading,
+                        progress: DownloadProgress::default(),
+                        error: None,
+                    },
+                    request: req,
+                    dedup_key: id.to_string(),
+                    cancel_tx: Some(tx),
+                    stop_intent: StopIntent::None,
+                });
+            }
+            guard.rebuild_index();
+        }
+
+        queue.cancel_all_on_exit();
+        assert!(*rx1.borrow());
+        assert!(*rx2.borrow());
+    }
 }

@@ -238,4 +238,44 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[tokio::test]
+    #[ignore = "requiere acceso a internet para verificar cancelacion real de proceso"]
+    async fn cancels_running_download_cleanly_without_orphans() {
+        let tmp = std::env::temp_dir().join(format!(
+            "downloader-etapa6-cancel-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let req = DownloadRequest {
+            url: "https://www.youtube.com/watch?v=jNQXAC9IVRw".to_string(),
+            title: "Cancel test".to_string(),
+            thumbnail: None,
+            format: DownloadFormat::Video {
+                quality: VideoQualityTarget::Best(BestMarker::Best),
+            },
+            output_dir: tmp.to_string_lossy().to_string(),
+            custom_filename: Some("cancel_test".to_string()),
+            download_subtitles: false,
+            subtitle_lang: None,
+            is_playlist: false,
+            rate_limit: Some("50K".to_string()),
+        };
+
+        let (tx, rx) = watch::channel(false);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            let _ = tx.send(true);
+        });
+
+        let res = execute_download(&req, rx, |_| {}).await;
+        assert!(
+            matches!(res, Err(AppError::Cancelled)),
+            "esperado AppError::Cancelled, obtenido: {res:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

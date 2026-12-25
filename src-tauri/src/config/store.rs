@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::downloader::command_builder::validate_rate_limit;
 use crate::downloader::queue::MAX_ALLOWED_CONCURRENT;
 use crate::engines::resolver::app_data_dir;
 use crate::models::config::AppConfig;
@@ -49,6 +50,10 @@ pub fn load_config_from(path: &Path) -> AppConfig {
 
 pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<AppConfig, AppError> {
     let normalized = normalize_config(config.clone());
+
+    if let Some(rate) = normalized.speed_limit.as_deref() {
+        validate_rate_limit(rate)?;
+    }
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -130,5 +135,20 @@ mod tests {
         assert_eq!(norm.default_audio_format, "mp3");
         assert_eq!(norm.max_concurrent_downloads, MAX_ALLOWED_CONCURRENT);
         assert_eq!(norm.speed_limit, None);
+    }
+
+    #[test]
+    fn rejects_malicious_speed_limit_on_save() {
+        let tmp = std::env::temp_dir().join(format!(
+            "downloader-test-bad-rate-{}",
+            std::process::id()
+        ));
+        let cfg_path = tmp.join("config.json");
+        let cfg = AppConfig {
+            speed_limit: Some("5M && calc.exe".to_string()),
+            ..Default::default()
+        };
+        assert!(save_config_to(&cfg_path, &cfg).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

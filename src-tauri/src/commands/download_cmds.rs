@@ -88,7 +88,14 @@ pub async fn pick_download_folder(app: AppHandle) -> Result<Option<String>, AppE
 
 #[tauri::command]
 pub fn open_download_folder(path: String) -> Result<(), AppError> {
-    let target = Path::new(path.trim());
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::InvalidInput(
+            "Ruta de carpeta vacía.".to_string(),
+        ));
+    }
+
+    let target = Path::new(trimmed);
     let dir = if target.is_file() {
         target.parent().unwrap_or(target)
     } else {
@@ -101,10 +108,16 @@ pub fn open_download_folder(path: String) -> Result<(), AppError> {
         ));
     }
 
+    let canonical = std::fs::canonicalize(dir)?;
+    let display_path = canonical.to_string_lossy();
+    let explorer_arg = display_path
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&display_path);
+
     #[cfg(windows)]
     {
         std::process::Command::new("explorer.exe")
-            .arg(dir)
+            .arg(explorer_arg)
             .spawn()?;
     }
 

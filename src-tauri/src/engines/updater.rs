@@ -399,4 +399,15 @@ mod tests {
         assert!(validate_official_github_url("http://github.com/yt-dlp/yt-dlp.exe").is_err());
         assert!(validate_official_github_url("https://evil.example.com/yt-dlp.exe").is_err());
     }
+
+    #[tokio::test]
+    #[ignore = "requiere acceso a internet para consultar la release oficial de yt-dlp en GitHub"]
+    async fn checks_official_github_release_live() {
+        let check = check_yt_dlp_update()
+            .await
+            .expect("la consulta a GitHub Releases debe responder correctamente");
+        assert!(!check.latest_version.is_empty());
+        assert!(check.download_url.starts_with("https://github.com/yt-dlp/yt-dlp/"));
+        assert!(check.sums_url.ends_with("SHA2-256SUMS"));
+    }
 }
