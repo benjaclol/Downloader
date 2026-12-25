@@ -1,4 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  DownloadProgressEvent,
+  DownloadRequest,
+  DownloadTask,
+} from "../types/download";
 import type { AppMode, EnginesHealth } from "../types/engine";
 import type { MediaInfo, UrlValidationResult } from "../types/media";
 
@@ -20,6 +26,40 @@ export async function validateUrl(url: string): Promise<UrlValidationResult> {
 
 export async function analyzeUrl(url: string): Promise<MediaInfo> {
   return invoke<MediaInfo>("analyze_url", { url });
+}
+
+export async function getDefaultDownloadDir(): Promise<string> {
+  return invoke<string>("get_default_download_dir");
+}
+
+export async function pickDownloadFolder(): Promise<string | null> {
+  return invoke<string | null>("pick_download_folder");
+}
+
+export async function openDownloadFolder(path: string): Promise<void> {
+  return invoke<void>("open_download_folder", { path });
+}
+
+export async function startSingleDownload(
+  request: DownloadRequest
+): Promise<DownloadTask> {
+  return invoke<DownloadTask>("start_single_download", { request });
+}
+
+export async function listenDownloadProgress(
+  handler: (event: DownloadProgressEvent) => void
+): Promise<UnlistenFn> {
+  return listen<DownloadProgressEvent>("download://progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenDownloadUpdated(
+  handler: (task: DownloadTask) => void
+): Promise<UnlistenFn> {
+  return listen<DownloadTask>("download://updated", (event) => {
+    handler(event.payload);
+  });
 }
 
 export function formatEngineSource(source: string | null): string {
@@ -62,6 +102,13 @@ export function formatBytes(bytes: number | null): string {
     unitIdx += 1;
   }
   return `${value.toFixed(unitIdx === 0 ? 0 : 1)} ${units[unitIdx]}`;
+}
+
+export function formatSpeed(bytesPerSec: number | null): string {
+  if (bytesPerSec === null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
+    return "No disponible";
+  }
+  return `${formatBytes(bytesPerSec)}/s`;
 }
 
 export function isLikelyHttpUrl(raw: string): boolean {

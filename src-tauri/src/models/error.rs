@@ -6,6 +6,9 @@ pub enum AppError {
     #[error("URL no válida: {0}")]
     InvalidUrl(String),
 
+    #[error("Parámetro no válido: {0}")]
+    InvalidInput(String),
+
     #[error("No se encontró el motor requerido: {0}")]
     EngineNotFound(String),
 
@@ -14,6 +17,12 @@ pub enum AppError {
 
     #[error("No se pudo analizar el enlace: {0}")]
     AnalysisFailed(String),
+
+    #[error("La descarga falló: {0}")]
+    DownloadFailed(String),
+
+    #[error("La descarga fue cancelada.")]
+    Cancelled,
 
     #[error("Contenido no disponible o privado: {0}")]
     ContentUnavailable(String),

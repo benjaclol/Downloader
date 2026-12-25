@@ -3,6 +3,7 @@ import {
   formatBytes,
   formatDuration,
   formatEngineSource,
+  formatSpeed,
   isLikelyHttpUrl,
   isTauriRuntime,
 } from "./tauri";
@@ -30,6 +31,12 @@ describe("tauri service helpers", () => {
     expect(formatBytes(0)).toBe("No disponible");
     expect(formatBytes(1024)).toBe("1.0 KB");
     expect(formatBytes(1024 * 1024 * 25)).toBe("25.0 MB");
+  });
+
+  it("formats speed accurately", () => {
+    expect(formatSpeed(null)).toBe("No disponible");
+    expect(formatSpeed(0)).toBe("No disponible");
+    expect(formatSpeed(1024 * 1024 * 3.5)).toBe("3.5 MB/s");
   });
 
   it("validates http/https URLs and rejects unsafe strings", () => {
