@@ -125,7 +125,7 @@ pub fn open_download_folder(path: String) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub fn enqueue_download(
+pub async fn enqueue_download(
     app: AppHandle,
     state: State<'_, AppState>,
     mut request: DownloadRequest,
@@ -144,7 +144,7 @@ pub fn get_downloads(state: State<'_, AppState>) -> Vec<DownloadTask> {
 }
 
 #[tauri::command]
-pub fn pause_download(
+pub async fn pause_download(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
@@ -155,7 +155,7 @@ pub fn pause_download(
 }
 
 #[tauri::command]
-pub fn resume_download(
+pub async fn resume_download(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
@@ -166,7 +166,7 @@ pub fn resume_download(
 }
 
 #[tauri::command]
-pub fn cancel_download(
+pub async fn cancel_download(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
@@ -177,7 +177,7 @@ pub fn cancel_download(
 }
 
 #[tauri::command]
-pub fn retry_download(
+pub async fn retry_download(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
@@ -188,7 +188,7 @@ pub fn retry_download(
 }
 
 #[tauri::command]
-pub fn remove_download(
+pub async fn remove_download(
     app: AppHandle,
     state: State<'_, AppState>,
     task_id: String,
@@ -199,15 +199,16 @@ pub fn remove_download(
 }
 
 #[tauri::command]
-pub fn set_queue_concurrency(
+pub async fn set_queue_concurrency(
     app: AppHandle,
     state: State<'_, AppState>,
     simultaneous: bool,
     max_concurrent: usize,
-) {
+) -> Result<(), AppError> {
     state.queue.set_concurrency(
         simultaneous,
         max_concurrent,
         make_emitter(app, state.config.clone()),
     );
+    Ok(())
 }

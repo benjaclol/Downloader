@@ -13,6 +13,17 @@ use crate::models::error::AppError;
 use crate::validation::filename::sanitize_windows_filename;
 use crate::validation::url::validate_and_normalize_url;
 
+fn spawn_background<F>(future: F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(future);
+    } else {
+        tauri::async_runtime::spawn(future);
+    }
+}
+
 pub const DEFAULT_MAX_CONCURRENT: usize = 3;
 pub const MAX_ALLOWED_CONCURRENT: usize = 10;
 
@@ -440,7 +451,7 @@ impl DownloadQueue {
                 inner: Arc::clone(&self.inner),
             };
 
-            tokio::spawn(async move {
+            spawn_background(async move {
                 let progress_inner = Arc::clone(&inner_ref);
                 let progress_emitter = Arc::clone(&emitter_ref);
                 let progress_task_id = task_id.clone();
@@ -730,5 +741,20 @@ mod tests {
         queue.cancel_all_on_exit();
         assert!(*rx1.borrow());
         assert!(*rx2.borrow());
+    }
+
+    #[test]
+    fn enqueue_from_non_tokio_thread_does_not_panic() {
+        let queue = DownloadQueue::new();
+        let emitter: Arc<dyn QueueEventEmitter> = Arc::new(NoopEmitter);
+        let req = dummy_request("https://www.youtube.com/watch?v=jNQXAC9IVRw", r"C:\Temp");
+
+        let task = queue
+            .enqueue(req, Arc::clone(&emitter))
+            .expect("encolar desde un hilo sin runtime Tokio no debe fallar ni hacer panic");
+
+        // Cancelamos inmediatamente para no dejar tarea activa
+        let _ = queue.cancel(&task.id, emitter);
+        queue.cancel_all_on_exit();
     }
 }

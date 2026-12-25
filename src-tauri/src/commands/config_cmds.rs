@@ -12,7 +12,7 @@ pub fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-pub fn save_config(
+pub async fn save_config(
     app: AppHandle,
     state: State<'_, AppState>,
     config: AppConfig,
